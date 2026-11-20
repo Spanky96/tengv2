@@ -52,8 +52,7 @@ var XorShift = (function () {
 })();
 
 // 打乱数组的方法
-function shuffle(array, seed = null) {
-  var xorshift = XorShift.instance;
+function shuffle(array, seed = null, xorshift = XorShift.instance) {
   if (seed != null) {
     // 设置随机种子
     xorshift.setSeed(seed);
@@ -76,4 +75,8 @@ function shuffle(array, seed = null) {
   return array;
 }
 
-module.exports = { shuffle };
+function shuffleFromSeed(array, seed) {
+  return shuffle(array, seed, new XorShift());
+}
+
+module.exports = { shuffle, shuffleFromSeed };

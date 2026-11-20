@@ -1,6 +1,7 @@
 *.swp
 .idea/
 map_data/
+tests/
 node_modules/
 cache/*
 __pycache__/

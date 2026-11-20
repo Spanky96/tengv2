@@ -1,7 +1,6 @@
-const { main } = require("./utils/solver");
-
-const challenge = async () => {
-  await main(false);
-};
-
-challenge();
+if (process.argv[2] === "-t") {
+  // The legacy socket server passes an explicit token.
+  require("./utils/solver").main(false);
+} else {
+  require("./utils/analyzeCli").runAnalysis("daily");
+}

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#17392e"><title>棋盘回放 · 羊了个羊解题台</title>
+  <link rel="icon" href="/tiles/1.png"><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header class="mast"><div class="mast-inner">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>羊了个羊</strong><span class="brand-divider"></span><span class="brand-sub">解题工作台</span></div>
+  <button class="account-button" id="settings"><span class="online-dot" id="conn-dot"></span><span id="account-name">连接设置</span><i data-icon="settings"></i></button>
+</div></header>
+<main>
+  <div class="intro"><div><h1>棋盘回放</h1><p>载入当前棋盘，后台算好走法后，可在游戏中执行或在此预览。</p></div>
+    <div class="tools"><button class="btn" id="import"><i data-icon="upload"></i>导入棋盘</button><button class="btn primary" id="read"><i data-icon="scan"></i>读取微信棋盘</button><button class="btn" id="stop-search" hidden>停止搜索</button></div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+  <nav class="modes" aria-label="选择玩法">
+    <button class="mode active" data-game="daily" aria-pressed="true"><span class="mode-icon"><i data-icon="layers"></i></span><span><strong>每日一关</strong><small id="daily-state">经典三消</small></span></button>
+    <button class="mode" data-game="topic" aria-pressed="false"><span class="mode-icon"><i data-icon="flag"></i></span><span><strong>话题关</strong><small id="topic-state">话题与助力</small></span></button>
+    <button class="mode" data-game="ten" aria-pressed="false"><span class="mode-icon"><i data-icon="grid"></i></span><span><strong>合了个十</strong><small id="ten-state">数字框选</small></span></button>
+  </nav>
+  <section id="broadcast" aria-label="直播对局" hidden>
+    <div class="broadcast-status" role="status"><strong id="broadcast-state">等待游戏端</strong><span id="broadcast-progress"></span></div>
+    <div id="broadcast-controls" class="broadcast-controls" hidden>
+      <label id="example-choice">本机表演赛 <select id="broadcast-game"><option value="daily">每日一关 · 18 张</option><option value="topic">话题关 · 219 张</option><option value="ten">合了个十</option></select></label>
+      <button class="btn" id="broadcast-example">载入示例</button>
+      <button class="btn" id="broadcast-import">导入表演赛棋盘</button>
+      <input type="file" id="broadcast-file" accept=".json,application/json" hidden>
+      <button class="btn primary" id="broadcast-start" disabled>开始自动比赛</button>
+      <button class="btn" id="broadcast-end" disabled>结束本场</button>
+      <a class="btn studio-link" href="/watch" target="_blank" rel="noopener">打开观战画面</a>
+    </div>
+    <p id="broadcast-error" role="alert"></p>
+  </section>
+  <div id="message" class="message" role="status" hidden></div>
+  <section id="execution" aria-label="游戏内自动操作">
+    <div><strong id="execution-title">游戏内自动操作</strong><div id="execution-info" role="status">正在连接本机服务…</div></div>
+    <fieldset id="assists"><legend>本局可用道具（各一次）</legend>
+      <label><input type="checkbox" id="move-three" checked>移出三张</label>
+      <label><input type="checkbox" id="revive" checked>复活</label>
+    </fieldset>
+    <div class="execution-actions"><button class="btn" id="retry-search" hidden>用这盘再搜 60 秒</button><button class="btn" id="end-execution" hidden>结束执行</button><button class="btn primary" id="execute" disabled>在游戏中执行</button></div>
+  </section>
+  <div class="workspace">
+    <section class="board-panel panel" id="board-panel" aria-label="棋盘与回放控制">
+      <div class="panel-heading"><div class="heading-left"><i data-icon="board"></i><h2 id="board-title">每日一关棋盘</h2><span id="source" class="source">等待载入</span></div>
+        <button class="icon-button" id="expand" aria-label="放大棋盘" title="放大棋盘"><i data-icon="expand"></i></button>
+      </div>
+      <div class="field" id="field">
+        <div class="field-top"><span class="field-counter" id="counter"></span><span class="target-key" id="target-key" hidden><b></b><span id="target-label"></span></span></div>
+        <div class="stage-area" id="stage-area"><div id="plane"></div></div>
+        <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+      </div>
+      <div id="side-piles" hidden></div>
+      <div class="tray-band" id="tray-band"><div class="tray-label"><strong>暂存槽</strong><span id="tray-count">0 / 7</span></div><div class="tray" id="tray"></div></div>
+      <div class="playback"><div class="progress-row"><label for="scrub">回放进度</label><input id="scrub" type="range" min="0" max="0" value="0" aria-label="已演示步数"><output id="progress">0 / 0</output></div>
+        <div class="play-buttons"><button class="icon-button outline" id="restart" aria-label="从头回放" title="从头回放"><i data-icon="rewind"></i></button>
+          <button class="step-btn" id="prev"><i data-icon="previous"></i><span>上一步</span></button>
+          <button class="btn play" id="play"><i id="play-icon" data-icon="play"></i><span id="play-label">自动播放</span></button>
+          <button class="step-btn" id="next"><span>下一步</span><i data-icon="next"></i></button>
+          <label class="speed"><i data-icon="speed"></i><select id="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+        </div>
+      </div>
+    </section>
+    <aside class="guide panel"><div class="panel-heading"><div class="heading-left"><i data-icon="route"></i><h2>操作指引</h2></div><span class="step-total" id="total"></span></div>
+      <div class="instruction"><div class="instruction-top"><span class="active-tick"></span><span id="step-kicker">当前操作</span></div>
+        <div class="cue"><div class="cue-face" id="cue-face"></div><div><h3 id="cue-title">正在准备棋盘</h3><p id="cue-detail">正在读取牌面…</p></div></div>
+        <p class="cue-note" id="cue-note"></p>
+      </div>
+      <div class="list-heading"><h3>步骤列表</h3><span id="list-action">点击跳转</span></div>
+      <div class="steps" id="steps" role="group" aria-label="跳到指定操作"></div>
+      <div class="guide-bottom"><i data-icon="cursor"></i><span id="guide-hint">点击棋盘上的高亮牌也可前进一步。</span></div>
+    </aside>
+  </div>
+  <div class="source-tools"><span id="source-info"></span><label for="examples">示例牌局</label><select id="examples" aria-label="载入示例"><option value="">选择示例…</option><option value="18">三消 · 18 张</option><option value="219">三消 · 219 张</option><option value="ten">合了个十 · 16 × 10</option></select></div>
+</main>
+<dialog id="connection"><form method="dialog" class="dialog-head"><h2>微信连接</h2><button class="icon-button" aria-label="关闭"><i data-icon="close"></i></button></form>
+  <div class="dialog-body"><p id="player-info">可通过本机 DevTools 读取微信中的棋盘。</p><p id="player-status"></p>
+    <label for="login">调试链接或个人 token</label><input type="password" id="login" placeholder="留空使用本机 9333" autocomplete="off" spellcheck="false">
+    <p class="dialog-msg" id="login-msg" role="status"></p><button id="connect" class="btn primary"><i data-icon="refresh"></i>连接并刷新进度</button>
+  </div>
+</dialog>
+</body></html>

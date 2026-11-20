@@ -28,11 +28,11 @@ const findSolution = (mapData, t = [30, 30, 30]) => {
 
         let solution = stage1Solver1.findSolution();
         if (!solution) {
-            console.log("第一步模式1无解，启动第一步模式2");
+            console.log("第一步模式1未找到解，启动第一步模式2");
             const stage1Solver2 = new SolverStage1(mapData, t[1], 2);
             solution = stage1Solver2.findSolution();
         }
-        if (!solution) resolve(solution);
+        if (!solution) return resolve(solution);
         console.log("完成第一步，启动第二步");
         const stage2Solver = new SolverStage2(solution, t[2]);
         solution = stage2Solver.findSolution();
@@ -202,8 +202,8 @@ const main = async (isTopic) => {
     } else {
         token = await prompt("请输入token: ");
         if (!token) {
-            console.log('未输入, 直接读tokens.json文件');
-            token = require("../tokens.json")[0];
+            console.error("未提供 token");
+            return;
         }
     }
 
@@ -234,7 +234,7 @@ const main = async (isTopic) => {
             const [mapInfo, mapData] = await initialize(token, isTopic);
             const [solution, runningTime] = await getSolutionFromSolver(mapData);
             if (!solution) {
-                console.log("无解, 开始下一轮尝试");
+                console.log("本轮未找到解, 开始下一轮尝试");
                 await delay(2);
                 continue;
             }

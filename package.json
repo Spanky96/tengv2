@@ -1,7 +1,6 @@
 {
   "dependencies": {
     "axios": "0.26.1",
-    "node-mitmproxy": "^3.1.1",
     "protobufjs": "^7.1.2",
     "socket.io": "^4.5.3"
   },
@@ -10,7 +9,8 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "start": "nodemon server.js"
+    "start": "nodemon server.js",
+    "test": "node --test tests/*.test.js"
   },
   "repository": {
     "type": "git",
