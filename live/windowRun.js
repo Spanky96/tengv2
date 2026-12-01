@@ -47,7 +47,7 @@ function movesSince(expected, actual) {
 }
 
 function createWindowRun({readSnapshot = require("../utils/devtoolsSession").readGameSnapshot,
-  solveBoard = backgroundSolve,
+  solveBoard = backgroundSolve, now = Date.now,
   launch = () => spawn("python3", ["-B", "-u", path.join(__dirname, "planned_screen.py")], {
   stdio:["pipe","pipe","pipe"],
 })} = {}) {
@@ -82,6 +82,7 @@ function createWindowRun({readSnapshot = require("../utils/devtoolsSession").rea
     const planKey = run.version ? run.id + "/" + run.version : run.id;
     return {id:run.id, game:run.plan.game, source:"window", boardSource:run.boardSource, phase:run.phase, cursor:run.cursor,
       total:run.plan.actions.length, pending:run.pending, reason:run.reason,
+      lastBoardReadFailed:Boolean(run.classicRetryAt),
       recoverable:run.phase === "error" && (run.plan.game === "ten" || run.boardSource === "live"), confirmedBefore:run.confirmedBefore, planKey,
       plan:known === planKey ? undefined : run.plan};
   }
@@ -102,11 +103,38 @@ function createWindowRun({readSnapshot = require("../utils/devtoolsSession").rea
     if (run.phase !== "running" || !run.waiting || run.pending) return;
     run.waiting = false;
     run.pending = true;
-    run.screenCheck = undefined;
     run.permissionVersion = run.pauseVersion;
     const classic = run.plan.game !== "ten" && run.boardSource === "live";
+    run.screenCheck = classic && run.focus ? run.cursor + 1 : undefined;
     run.child.stdin.write(JSON.stringify({seq:run.cursor + 1, focus:run.focus, classic:classic || undefined}) + "\n");
     run.focus = false;
+  }
+  function transportUnavailable(e) {
+    return e.name === "TimeoutError" || /调试通道|调试页面列表|上下文|GameIndex/.test(e.message);
+  }
+  async function readClassic(run, signal) {
+    if (run.classicRetryAt > now()) throw new Error("上次未连通微信调试通道，正在等待下次读盘");
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const snapshot = await readSnapshot("classic", run.endpoint, {
+          verifyExecution:true, signal:AbortSignal.any([signal,AbortSignal.timeout(2000)])
+        });
+        signal.throwIfAborted();
+        run.classicRetryAt = run.classicRetryDelay = 0;
+        return snapshot;
+      } catch (e) {
+        signal.throwIfAborted();
+        if (transportUnavailable(e)) {
+          run.classicRetryDelay = Math.min(30000,(run.classicRetryDelay || 2500) * 2);
+          run.classicRetryAt = now() + run.classicRetryDelay;
+          throw e;
+        }
+        // A live reply such as "牌正在移动" means transport has recovered.
+        run.classicRetryAt = run.classicRetryDelay = 0;
+        if (!e.transient || attempt === 1) throw e;
+        await delay(300, undefined, {signal});
+      }
+    }
   }
   async function replyClassic(run, child, msg, signal) {
     const reply = fields => child.stdin.write(JSON.stringify({op:"classic", seq:msg.seq, ...fields}) + "\n");
@@ -114,17 +142,7 @@ function createWindowRun({readSnapshot = require("../utils/devtoolsSession").rea
     try {
       if (deferred()) return reply({deferred:true});
       if (msg.permit) return reply({matched:"before"});
-      let snapshot;
-      for (let attempt = 0; ; attempt++) {
-        try {
-          snapshot = await readSnapshot("classic", run.endpoint, {verifyExecution:true, signal:AbortSignal.any([signal,AbortSignal.timeout(1600)])});
-          break;
-        } catch (e) {
-          signal.throwIfAborted();
-          if (attempt >= 3 || !(e.transient || e.name === "TimeoutError" || /上下文|调试通道/.test(e.message))) throw e;
-          await delay(120 * (attempt+1), undefined, {signal});
-        }
-      }
+      const snapshot = await readClassic(run, signal);
       signal.throwIfAborted();
       if (deferred()) return reply({deferred:true});
       if (run.plan.level != null && run.plan.level !== snapshot.level) throw new Error("微信已切换关卡，请读取当前棋盘");
@@ -170,7 +188,7 @@ function createWindowRun({readSnapshot = require("../utils/devtoolsSession").rea
         try { start(run); } catch (e) { fail(run, e.message); }
       }
     } catch (e) {
-      const unavailable = e.name === "TimeoutError" || /调试通道|调试页面列表|上下文|GameIndex/.test(e.message);
+      const unavailable = transportUnavailable(e);
       if (!signal.aborted && unavailable && !msg.after) run.screenCheck = msg.seq;
       if (!signal.aborted) reply(deferred() ? {deferred:true} : {
         error:e.name === "TimeoutError" ? "微信读盘连接超时" : e.message, unavailable

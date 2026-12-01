@@ -17,6 +17,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "web" / "tiles"
+FACE_FILES = {p.stem: p for p in ART.glob("*.png")}
 NAMES = json.loads((ART / "names.json").read_text())
 NAMES["theme45-14"] = "蓝鸟"
 
@@ -37,7 +38,7 @@ def tray_rect(image):
 
 class Faces:
     def __init__(self):
-        self.originals = {p.stem: cv2.imread(str(p), cv2.IMREAD_UNCHANGED) for p in ART.glob("*.png")}
+        self.originals = {name: cv2.imread(str(path), cv2.IMREAD_UNCHANGED) for name, path in FACE_FILES.items()}
         self.scaled = {}
 
     def templates(self, width):
@@ -95,13 +96,19 @@ def dynamic_face_at(image, cx, cy, pitch, faces):
 def read_screen(image, faces):
     x0, y0, width, height = tray_rect(image)
     cream = cv2.inRange(image, (174, 243, 231), (207, 255, 255))
+    # At small window sizes the wheat stalks touch both edges. Include
+    # antialiased rim pixels to connect its two cream halves, but still
+    # require the original bright surface before accepting a card.
+    rim = cv2.inRange(image, (149, 218, 206), (232, 255, 255))
     left, right = x0 - width * .055, x0 + width * 1.055
     tiles, tray = [], []
-    for x, y, w, h, area in components(cream):
+    for x, y, w, h, area in components(rim):
         cx, cy = int(x + w//2), int(y + h//2)
         if not (left < cx < right and y0 - 1.38*width < cy < y0 + height):
             continue
         if not (.069*width <= w <= .18*width and .8 < w/h < 1.25 and area > w*h*.20):
+            continue
+        if cv2.countNonZero(cream[y:y+h, x:x+w]) <= w*h*.20:
             continue
         crop = image[max(0,y-1):y+h+1, max(0,x-1):x+w+1]
         face = faces.classify(crop, int(w))

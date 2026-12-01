@@ -87,6 +87,7 @@ function executionControls() {
   $("execution-info").textContent = bound
     ? source + (execution.confirmedBefore ? " · 此前已完成 " + execution.confirmedBefore + " 步 · 剩余走法" : "") +
       " · 已确认 " + execution.cursor + " / " + execution.total + " 步" +
+      (execution.lastBoardReadFailed && (active || resumeWindow) ? " · 上次调试读盘未连通，优先核对微信窗口" : "") +
       (execution.reason ? " · " + execution.reason : execution.pending ? " · 正在确认当前一步" : "") +
       (resumeWindow ? " · 显示微信中的原局后点继续，已完成的步骤会自动同步。" : "")
     : available ? "已连接" + modes[discovery.game] + "，可以载入这盘的完整走法。"
@@ -223,7 +224,7 @@ function face(type) {
   }
   return {
     name: names[id] || (type === 16 ? "主题牌" : "图案 " + type),
-    image: id >= 1 && id <= 15 ? String(id) : null,
+    image: id >= 1 && id <= 16 ? String(id) : null,
   };
 }
 function paintFace(host, type) {

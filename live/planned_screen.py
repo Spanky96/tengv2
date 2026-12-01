@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from play_screen import Faces, ROOT, at_point, capture, dynamic_face_at, read_screen, run_tool
+from play_screen import FACE_FILES, Faces, ROOT, at_point, capture, dynamic_face_at, read_screen, run_tool
 
 
 class Board:
@@ -31,7 +31,7 @@ class Board:
         if art == "block/theme45/block_14":
             return "theme45-14"
         match = re.fullmatch(r"block/daily/block_(\d+)", art)
-        if match and 1 <= int(match[1]) <= 15:
+        if match and match[1] in FACE_FILES:
             return match[1]
         raise ValueError(f"游戏窗口尚不能识别图案 {art}，请使用游戏端连接")
 
@@ -170,6 +170,24 @@ def verified_target(visible, observed, target, transform, width, spacing, read_d
     return result
 
 
+def full_frame(board, visible, sides, observed, rect, transform):
+    tolerance = rect[2]*.012
+    if transform or not visible:
+        matches = locate(visible, observed, transform or (0,0,1,1), tolerance, sides)
+        if matches is not None:
+            return transform, matches
+    if len(visible) == 1:
+        i,(kind,x,y) = next(iter(visible.items()))
+        matches = [locate(visible,observed,(px-x,py-y,1,1),tolerance,sides)
+                   for face,px,py in observed if face == kind]
+        unique = [m for m in matches if m is not None]
+        if len(unique) == 1:
+            px,py = unique[0][i]
+            return ((px-x,py-y,1,1) if board.single_position else None), unique[0]
+    fit = calibrate(visible,observed,rect[2],board.spacing,sides)
+    return (fit,locate(visible,observed,fit,tolerance,sides)) if fit else (None,None)
+
+
 def settled(read, board, transform, timeout=5, consecutive=1, verified_tile=None, read_dynamic=None):
     visible = board.visible()
     sides = board.side_tops()
@@ -183,23 +201,12 @@ def settled(read, board, transform, timeout=5, consecutive=1, verified_tile=None
         except ValueError:
             seen = 0
             continue
-        fit = transform or calibrate(visible, observed, rect[2], board.spacing, sides)
+        fit = transform
         matched = None
         if tray == expected_tray:
-            if fit or not visible:
-                matched = locate(visible, observed, fit or (0,0,1,1), rect[2]*.012, sides)
-            elif len(visible) == 1:
-                kind, x, y = next(iter(visible.values()))
-                fits = [locate(visible, observed, (px-x,py-y,1,1), rect[2]*.012, sides)
-                        for face,px,py in observed if face == kind]
-                unique = [match for match in fits if match is not None]
-                if len(unique) == 1:
-                    matched = unique[0]
-                    if board.single_position:
-                        px,py = matched[next(iter(visible))]
-                        fit = (px-x,py-y,1,1)
+            fit,matched = full_frame(board,visible,sides,observed,rect,transform)
             if matched is None and verified_tile is not None:
-                partial = verified_target(visible, observed, verified_tile, fit, rect[2], board.spacing, read_dynamic)
+                partial = verified_target(visible, observed, verified_tile, transform, rect[2], board.spacing, read_dynamic)
                 if partial:
                     fit, matched = partial
         if matched is None:
@@ -251,11 +258,10 @@ def screen_checkpoint(read, board, actions, cursor, transform):
     for i in range(cursor,len(actions)):
         if [probe.face(t) for t in probe.tray] == actual_tray:
             visible,sides = probe.visible(),probe.side_tops()
-            if len(visible) >= 3:
+            if len(visible)+len(sides) >= 2 or (len(probe.alive) == 1 and len(actual_tray) >= 2):
                 fits = []
                 for observed,_,rect in frames:
-                    fit = transform or calibrate(visible,observed,rect[2],probe.spacing,sides)
-                    matches = locate(visible,observed,fit,rect[2]*.012,sides) if fit else None
+                    _,matches = full_frame(probe,visible,sides,observed,rect,transform)
                     if matches is None:
                         break
                     fits.append(matches)
@@ -320,6 +326,11 @@ def execute(plan, helper, folder):
         frame = capture(info, folder)
         tiles, tray, rect = read_screen(frame, faces)
         return tiles, tray, rect
+    def match_progress(cursor):
+        try:
+            return screen_checkpoint(read,board,plan["actions"],cursor,transform)
+        except ValueError:
+            return None
     transform = None
     confirmed_at = 0
     targets = {}
@@ -344,30 +355,30 @@ def execute(plan, helper, folder):
             if permission.get("focus"):
                 run_tool([helper, "focus", str(info["id"])])
             if live and permission.get("focus"):
-                try:
-                    verified = check_classic(seq)
-                    if verified.get("deferred"):
-                        emit("defer", seq)
-                        continue
-                    if verified.get("matched") != "before":
-                        raise ValueError("未核对到当前步骤")
-                    checked = True
-                except ReadUnavailable as exc:
+                found = match_progress(seq-1)
+                if found is None:
                     try:
-                        found = screen_checkpoint(read,board,plan["actions"],seq-1,transform)
-                    except ValueError:
-                        found = None
-                    if found is None:
-                        emit("paused",seq,reason=f"{exc}；窗口也未匹配到唯一一步，请保持原局可见后继续")
+                        verified = check_classic(seq)
+                        if verified.get("deferred"):
+                            emit("defer",seq)
+                            continue
+                        if verified.get("matched") != "before":
+                            raise ValueError("未核对到当前步骤")
+                        checked = True
+                    except ReadUnavailable as exc:
+                        # A transition may have finished during the failed read.
+                        found = match_progress(seq-1)
+                        if found is None:
+                            emit("paused",seq,reason=f"{exc}。窗口未匹配到唯一一步，请显示原局后点继续")
+                            continue
+                    except ValueError as exc:
+                        emit("paused", seq, reason=str(exc))
                         continue
-                    if found > seq-1:
-                        emit("screen-sync",seq,cursor=found)
-                        # The parent restarts at the verified cursor.
-                        sys.stdin.readline()
-                        return
-                except ValueError as exc:
-                    emit("paused", seq, reason=str(exc))
-                    continue
+                if found is not None and found > seq-1:
+                    emit("screen-sync",seq,cursor=found)
+                    # The parent restarts at the verified cursor.
+                    sys.stdin.readline()
+                    return
             # A settled post-click frame already describes the next turn.
             # After a pause or focus change, verify it again before acting.
             if step.get("kind") != "revive" and (live or permission.get("focus") or time.monotonic() - confirmed_at > .08):
@@ -379,23 +390,26 @@ def execute(plan, helper, folder):
                             transform, targets = settled(read, board, transform, timeout=.65,
                                                          consecutive=2 if permission.get("focus") else 1)
                         except ValueError:
-                            result = check_classic(seq)
-                            if result.get("deferred"):
-                                emit("defer",seq)
-                                continue
-                            checked = result.get("matched") == "before"
-                            if not checked:
-                                raise ValueError("微信当前牌面无法核对")
+                            try:
+                                result = check_classic(seq)
+                            except ReadUnavailable:
+                                transform, targets = settled(read,board,transform,timeout=1.6,consecutive=2)
+                            else:
+                                if result.get("deferred"):
+                                    emit("defer",seq)
+                                    continue
+                                checked = result.get("matched") == "before"
+                                if not checked:
+                                    raise ValueError("微信当前牌面无法核对")
                     if not live or checked:
                         transform, targets = settled(read, board, transform, timeout=2 if live else 5,
-                                                     consecutive=2 if transform is None else 1,
+                                                     consecutive=2 if transform is None or checked else 1,
                                                      verified_tile=tile if checked else None,
                                                      read_dynamic=(lambda x,y,pitch: dynamic_face_at(frame,x,y,pitch,faces)) if dynamic else None)
                 except ValueError as exc:
                     if not live:
                         raise
-                    reason = f"第 {seq} 步目标尚未在窗口中定位，请完整显示小游戏" if checked else str(exc)
-                    emit("paused", seq, reason=reason)
+                    emit("paused", seq, reason=f"第 {seq} 步：{exc}")
                     continue
             if assist:
                 target = assist_button(step["kind"], capture(info, folder), rect, helper, folder)
@@ -410,7 +424,9 @@ def execute(plan, helper, folder):
                 raise ValueError("计划中的目标牌仍被遮挡")
             if live:
                 try:
-                    permission = check_classic(seq, permit=not checked)
+                    # The latest screenshot located the target. This final
+                    # permission check is local to the server (pause/stop).
+                    permission = check_classic(seq, permit=True)
                     if permission.get("deferred"):
                         emit("defer", seq)
                         continue
@@ -433,7 +449,7 @@ def execute(plan, helper, folder):
         next_step = plan["actions"][seq] if seq < len(plan["actions"]) else {}
         before_revive = next_step.get("kind") == "revive"
         try:
-            timeout = (8 if assist else .65) if live else (100 if assist else 1.5 if before_revive else 5)
+            timeout = (8 if assist else 1.6) if live else (100 if assist else 1.5 if before_revive else 5)
             transform, targets = settled(read, board, transform, timeout=timeout,
                                          consecutive=2 if not board.alive or assist else 1)
             confirmed_at = time.monotonic()
@@ -446,6 +462,17 @@ def execute(plan, helper, folder):
                         continue
                     if result.get("matched") == "before" and not before_revive and board.alive:
                         raise ValueError("微信还在点击前的牌面；继续时会先核对这一步")
+                except ReadUnavailable as err:
+                    # An animation can settle while the debugger is offline.
+                    # Only observe here: this click has already been sent.
+                    try:
+                        transform, targets = settled(read,board,transform,timeout=2,consecutive=2)
+                        confirmed_at = time.monotonic()
+                        emit("ack",seq)
+                        continue
+                    except ValueError:
+                        if not before_revive and board.alive:
+                            raise ValueError(f"第 {seq} 步点击待确认。{err}。显示原局后可从当前棋盘继续") from err
                 except ValueError as err:
                     if not before_revive and board.alive:
                         raise ValueError(f"第 {seq} 步待核对。{err}") from err
